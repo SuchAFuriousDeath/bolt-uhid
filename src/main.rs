@@ -92,8 +92,8 @@ fn run(opts: &Options) -> Result<(), RunError> {
         eprintln!("using {}", path.display());
     }
 
-    let receiver =
-        path.file_name().map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned());
+    let receiver: Box<str> =
+        path.file_name().map_or_else(|| path.display().to_string().into(), |name| name.to_string_lossy().into());
     let mut monitor = Monitor::new(bolt, Settings { dry_run: opts.dry_run, verbose: opts.verbose, receiver });
 
     monitor.refresh_all();

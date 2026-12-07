@@ -126,7 +126,7 @@ impl<B: Background> Session<'_, B> {
     }
 
     /// The device's name; `None` if it has no DeviceName feature or an empty name.
-    pub fn device_name(&mut self, dev: DeviceIndex) -> Result<Option<String>, DeviceNameError> {
+    pub fn device_name(&mut self, dev: DeviceIndex) -> Result<Option<Box<str>>, DeviceNameError> {
         let Some(index) = self.feature_index(dev, FeatureId::DeviceName)? else {
             return Ok(None);
         };
@@ -164,10 +164,10 @@ impl<B: Background> Session<'_, B> {
 }
 
 /// The first `length` characters of the chunks, without trailing NULs.
-fn assemble_name(chunks: &[NameChunk], length: u8) -> String {
+fn assemble_name(chunks: &[NameChunk], length: u8) -> Box<str> {
     let bytes = Vec::from_iter(chunks.iter().flat_map(|chunk| chunk.chars).take(usize::from(length)));
 
-    String::from_utf8_lossy(&bytes).trim_end_matches('\0').to_owned()
+    String::from_utf8_lossy(&bytes).trim_end_matches('\0').into()
 }
 
 #[cfg(test)]
@@ -186,20 +186,20 @@ mod tests {
 
     #[test]
     fn names_of_various_lengths() {
-        assert_eq!(assemble_name(&[], 0), "");
-        assert_eq!(assemble_name(&chunks("MX Keys S"), 9), "MX Keys S");
-        assert_eq!(assemble_name(&chunks("exactly sixteen!"), 16), "exactly sixteen!");
-        assert_eq!(assemble_name(&chunks("seventeen chars!!"), 17), "seventeen chars!!");
+        assert_eq!(&*assemble_name(&[], 0), "");
+        assert_eq!(&*assemble_name(&chunks("MX Keys S"), 9), "MX Keys S");
+        assert_eq!(&*assemble_name(&chunks("exactly sixteen!"), 16), "exactly sixteen!");
+        assert_eq!(&*assemble_name(&chunks("seventeen chars!!"), 17), "seventeen chars!!");
 
         let long = "x".repeat(255);
 
-        assert_eq!(assemble_name(&chunks(&long), 255), long);
+        assert_eq!(&*assemble_name(&chunks(&long), 255), long.as_str());
     }
 
     #[test]
     fn name_stops_at_length_and_trailing_nuls() {
-        assert_eq!(assemble_name(&chunks("MX Keys S and junk"), 9), "MX Keys S");
-        assert_eq!(assemble_name(&chunks("MX\0\0"), 4), "MX");
+        assert_eq!(&*assemble_name(&chunks("MX Keys S and junk"), 9), "MX Keys S");
+        assert_eq!(&*assemble_name(&chunks("MX\0\0"), 4), "MX");
     }
 
     #[test]

@@ -10,6 +10,7 @@ use crate::percent::Percent;
 use crate::uhid::{CreateError, HandleKernelEventError, ReportError, UhidBattery};
 use crate::wait::Background;
 use enum_map::EnumMap;
+use std::borrow::Cow;
 use std::convert::Infallible;
 use std::error::Error;
 use std::os::fd::{AsFd, BorrowedFd};
@@ -118,7 +119,7 @@ pub struct Settings {
     /// Print diagnostics (device errors, link changes).
     pub verbose: bool,
     /// Name of the receiver's node, to tell apart devices without a unit id.
-    pub receiver: String,
+    pub receiver: Box<str>,
 }
 
 impl Settings {
@@ -131,7 +132,7 @@ impl Settings {
 
 struct Tracked {
     feature: BatteryFeature,
-    name: Option<String>,
+    name: Option<Box<str>>,
     kind: Option<DeviceKind>,
     unit_id: Option<UnitId>,
     /// Wireless product id from the last connection notification; tells us
@@ -142,8 +143,8 @@ struct Tracked {
 }
 
 impl Tracked {
-    fn display_name(&self, dev: DeviceIndex) -> String {
-        self.name.clone().unwrap_or_else(|| format!("Bolt device {dev}"))
+    fn display_name(&self, dev: DeviceIndex) -> Cow<'_, str> {
+        self.name.as_deref().map_or_else(|| Cow::Owned(format!("Bolt device {dev}")), Cow::Borrowed)
     }
 
     /// Unique per device: the unit id, like the kernel's `uniq`, or else the
@@ -346,15 +347,15 @@ fn discover_logged<B: Background>(
         None
     })?;
 
-    let kind = tracked.kind.map_or_else(|| "device".to_owned(), |kind| format!("{kind:?}"));
-    let unit_id = tracked.unit_id.map_or_else(|| "unknown".to_owned(), |id| id.to_string());
+    let kind = tracked.kind.map_or(Cow::Borrowed("device"), |kind| Cow::Owned(format!("{kind:?}")));
+    let unit_id = tracked.unit_id.map_or(Cow::Borrowed("unknown"), |id| Cow::Owned(id.to_string()));
 
     println!("found {} on device {dev}: {kind}, {}, unit id {unit_id}", tracked.display_name(dev), tracked.feature);
 
     Some(tracked)
 }
 
-fn read_name<B: Background>(session: &mut Session<'_, B>, dev: DeviceIndex, settings: &Settings) -> Option<String> {
+fn read_name<B: Background>(session: &mut Session<'_, B>, dev: DeviceIndex, settings: &Settings) -> Option<Box<str>> {
     session.device_name(dev).unwrap_or_else(|source| {
         settings.debug(&IdentifyError::Name { dev, source });
         None
