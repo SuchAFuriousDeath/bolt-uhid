@@ -71,6 +71,8 @@ pub struct BatteryReport {
     pub report_id: u8,
     /// Never pressed; only there so hid-input claims the device.
     pub modifiers: u8,
+    /// No key pressed (0) for a keyboard, padding otherwise.
+    pub key: u8,
     pub percent: Percent,
     pub charging: u8,
 }

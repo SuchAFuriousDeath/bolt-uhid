@@ -7,7 +7,7 @@ use crate::hidpp::{
     FindBatteryError, ReadBatteryError, ReadError, Reading, Session, UnitId, UnitIdError,
 };
 use crate::percent::Percent;
-use crate::uhid::{CreateError, HandleKernelEventError, ReportError, UhidBattery};
+use crate::uhid::{CreateError, HandleKernelEventError, ReportError, Shape, UhidBattery};
 use crate::wait::Background;
 use enum_map::EnumMap;
 use std::borrow::Cow;
@@ -145,6 +145,15 @@ struct Tracked {
 impl Tracked {
     fn display_name(&self, dev: DeviceIndex) -> Cow<'_, str> {
         self.name.as_deref().map_or_else(|| Cow::Owned(format!("Bolt device {dev}")), Cow::Borrowed)
+    }
+
+    /// How the virtual device presents itself: as a keyboard for keyboards
+    /// and numpads, so UPower lists the battery as a keyboard's.
+    fn shape(&self) -> Shape {
+        match self.kind {
+            Some(DeviceKind::Keyboard | DeviceKind::Numpad) => Shape::Keyboard,
+            _ => Shape::Other,
+        }
     }
 
     /// Unique per device: the unit id, like the kernel's `uniq`, or else the
@@ -432,6 +441,7 @@ fn publish(
                 &tracked.uniq(dev, settings),
                 LOGITECH_VENDOR,
                 BOLT_PRODUCT,
+                tracked.shape(),
             )
             .map_err(|source| PublishError::Create { dev, source })?;
 

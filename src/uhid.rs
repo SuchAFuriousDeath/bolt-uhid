@@ -2,7 +2,11 @@
 //!
 //! hid-input turns the Battery Strength field into a power_supply. It only
 //! processes reports once it has claimed the device, which requires a real
-//! input element, hence the (never pressed) modifier keys.
+//! input element, hence the (never pressed) modifier keys. For a keyboard the
+//! descriptor also has an ordinary key array: only then does udev mark the
+//! input device `ID_INPUT_KEYBOARD`, and UPower lists the battery as a
+//! keyboard's (KDE then shows a keyboard icon and says "Keyboard Battery
+//! Low") rather than a generic one.
 //!
 //! The device is added asynchronously after `UHID_CREATE2`, so the first input
 //! report usually arrives before any driver and is dropped. Until hid-input
@@ -37,11 +41,15 @@ const PHYS: &str = "bolt-uhid";
 /// errno for "no report to give" / "not supported" in report replies.
 const EIO: u16 = Errno::IO.raw_os_error() as u16;
 
-/// Length of [`RDESC`]; the array type makes the compiler check it.
-const RDESC_LEN: u16 = 55;
+/// Length of [`KEYBOARD_RDESC`]; the array type makes the compiler check it.
+const KEYBOARD_RDESC_LEN: usize = 67;
 
+/// Length of [`OTHER_RDESC`]; the array type makes the compiler check it.
+const OTHER_RDESC_LEN: usize = 61;
+
+/// A keyboard: modifiers and a key array, never pressed, then the battery.
 #[rustfmt::skip]
-const RDESC: [u8; RDESC_LEN as usize] = [
+const KEYBOARD_RDESC: [u8; KEYBOARD_RDESC_LEN] = [
     0x05, 0x01,       // Usage Page (Generic Desktop)
     0x09, 0x06,       // Usage (Keyboard)
     0xA1, 0x01,       // Collection (Application)
@@ -54,6 +62,50 @@ const RDESC: [u8; RDESC_LEN as usize] = [
     0x75, 0x01,       //   Report Size (1)
     0x95, 0x08,       //   Report Count (8)
     0x81, 0x02,       //   Input (Data,Var,Abs)        modifiers, always 0
+    0x19, 0x00,       //   Usage Minimum (0)
+    0x29, 0x65,       //   Usage Maximum (Keyboard Application)
+    0x25, 0x65,       //   Logical Maximum (101)
+    0x75, 0x08,       //   Report Size (8)
+    0x95, 0x01,       //   Report Count (1)
+    0x81, 0x00,       //   Input (Data,Array,Abs)      key, always 0 (none)
+    0x05, 0x06,       //   Usage Page (Generic Device Controls)
+    0x09, 0x20,       //   Usage (Battery Strength)
+    0x15, 0x00,       //   Logical Minimum (0)
+    0x25, 0x64,       //   Logical Maximum (100)
+    0x75, 0x08,       //   Report Size (8)
+    0x95, 0x01,       //   Report Count (1)
+    0x81, 0x02,       //   Input (Data,Var,Abs)        battery %
+    0x05, 0x85,       //   Usage Page (Battery System)
+    0x09, 0x44,       //   Usage (Charging)
+    0x25, 0x01,       //   Logical Maximum (1)
+    0x75, 0x01,       //   Report Size (1)
+    0x95, 0x01,       //   Report Count (1)
+    0x81, 0x02,       //   Input (Data,Var,Abs)        charging flag
+    0x95, 0x07,       //   Report Count (7)
+    0x81, 0x03,       //   Input (Const)               padding
+    0xC0,             // End Collection
+];
+
+/// Anything else: the modifiers only (so hid-input claims the device), a
+/// padding byte where a keyboard has its keys, then the battery. Same report
+/// layout as [`KEYBOARD_RDESC`].
+#[rustfmt::skip]
+const OTHER_RDESC: [u8; OTHER_RDESC_LEN] = [
+    0x05, 0x01,       // Usage Page (Generic Desktop)
+    0x09, 0x06,       // Usage (Keyboard)
+    0xA1, 0x01,       // Collection (Application)
+    0x85, REPORT_ID,  //   Report ID
+    0x05, 0x07,       //   Usage Page (Keyboard/Keypad)
+    0x19, 0xE0,       //   Usage Minimum (Left Control)
+    0x29, 0xE7,       //   Usage Maximum (Right GUI)
+    0x15, 0x00,       //   Logical Minimum (0)
+    0x25, 0x01,       //   Logical Maximum (1)
+    0x75, 0x01,       //   Report Size (1)
+    0x95, 0x08,       //   Report Count (8)
+    0x81, 0x02,       //   Input (Data,Var,Abs)        modifiers, always 0
+    0x75, 0x08,       //   Report Size (8)
+    0x95, 0x01,       //   Report Count (1)
+    0x81, 0x03,       //   Input (Const)               padding
     0x05, 0x06,       //   Usage Page (Generic Device Controls)
     0x09, 0x20,       //   Usage (Battery Strength)
     0x15, 0x00,       //   Logical Minimum (0)
@@ -73,8 +125,16 @@ const RDESC: [u8; RDESC_LEN as usize] = [
 ];
 
 /// Length of a [`BatteryReport`], as uhid wants it.
-const REPORT_LEN: u16 = 4;
+const REPORT_LEN: u16 = 5;
 const _: () = assert!(size_of::<BatteryReport>() == REPORT_LEN as usize);
+
+/// What the virtual device presents itself as, which decides how UPower
+/// lists its battery.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shape {
+    Keyboard,
+    Other,
+}
 
 #[derive(Debug, Error)]
 pub enum CreateError {
@@ -124,6 +184,34 @@ pub struct UhidBattery {
     last: Option<BatteryReport>,
 }
 
+/// The kernel's limit for report descriptors (`HID_MAX_DESCRIPTOR_SIZE`).
+const MAX_RDESC_LEN: usize = 4096;
+
+impl<const N: usize> Create2Event<N> {
+    /// The event creating a device with report descriptor `rdesc`.
+    fn new(name: &str, uniq: &str, vendor: u32, product: u32, rdesc: [u8; N]) -> Self {
+        // Checked at compile time, so the cast cannot truncate.
+        let rd_size = const {
+            assert!(N <= MAX_RDESC_LEN, "report descriptor too long for uhid");
+            N as u16
+        };
+
+        Self {
+            kind: Create2Kind::Create2,
+            name: fixed(name),
+            phys: fixed(PHYS),
+            uniq: fixed(uniq),
+            rd_size: rd_size.into(),
+            bus: Bus::Virtual,
+            vendor: vendor.into(),
+            product: product.into(),
+            version: VERSION.into(),
+            country: COUNTRY.into(),
+            rd_data: rdesc,
+        }
+    }
+}
+
 /// A NUL-terminated string in a fixed `N`-byte field, truncated at a
 /// character boundary if needed.
 fn fixed<const N: usize>(s: &str) -> [u8; N] {
@@ -140,31 +228,23 @@ fn fixed<const N: usize>(s: &str) -> [u8; N] {
 impl UhidBattery {
     /// `uniq` must be unique per device; it becomes part of the
     /// power_supply name (hid-<uniq>-battery-1).
-    pub fn create(name: &str, uniq: &str, vendor: u32, product: u32) -> Result<Self, CreateError> {
+    pub fn create(name: &str, uniq: &str, vendor: u32, product: u32, shape: Shape) -> Result<Self, CreateError> {
         let file = OpenOptions::new().read(true).write(true).open(UHID_PATH).map_err(CreateError::Open)?;
 
         let mut uhid = Self { file, last: None };
 
-        uhid.send(&Create2Event {
-            kind: Create2Kind::Create2,
-            name: fixed(name),
-            phys: fixed(PHYS),
-            uniq: fixed(uniq),
-            rd_size: RDESC_LEN.into(),
-            bus: Bus::Virtual,
-            vendor: vendor.into(),
-            product: product.into(),
-            version: VERSION.into(),
-            country: COUNTRY.into(),
-            rd_data: RDESC,
-        })
+        match shape {
+            Shape::Keyboard => uhid.send(&Create2Event::new(name, uniq, vendor, product, KEYBOARD_RDESC)),
+            Shape::Other => uhid.send(&Create2Event::new(name, uniq, vendor, product, OTHER_RDESC)),
+        }
         .map_err(CreateError::Create)?;
 
         Ok(uhid)
     }
 
     pub fn report(&mut self, percent: Percent, charging: bool) -> Result<(), ReportError> {
-        let report = BatteryReport { report_id: REPORT_ID, modifiers: 0, percent, charging: u8::from(charging) };
+        let report =
+            BatteryReport { report_id: REPORT_ID, modifiers: 0, key: 0, percent, charging: u8::from(charging) };
 
         self.last = Some(report);
 
@@ -264,20 +344,21 @@ mod tests {
         assert_eq!(offset_of!(Create2Event<0>, version), 272);
         assert_eq!(offset_of!(Create2Event<0>, country), 276);
         assert_eq!(offset_of!(Create2Event<0>, rd_data), 280);
-        assert_eq!(size_of::<Create2Event<{ RDESC_LEN as usize }>>(), 280 + RDESC.len());
+        assert_eq!(size_of::<Create2Event<KEYBOARD_RDESC_LEN>>(), 280 + KEYBOARD_RDESC.len());
+        assert_eq!(size_of::<Create2Event<OTHER_RDESC_LEN>>(), 280 + OTHER_RDESC.len());
 
-        assert_eq!(size_of::<Input2Event>(), 4 + 2 + 4);
-        assert_eq!(size_of::<GetReportReplyEvent>(), 4 + 4 + 2 + 2 + 4);
+        assert_eq!(size_of::<Input2Event>(), 4 + 2 + usize::from(REPORT_LEN));
+        assert_eq!(size_of::<GetReportReplyEvent>(), 4 + 4 + 2 + 2 + usize::from(REPORT_LEN));
         assert_eq!(size_of::<GetReportErrorEvent>(), 4 + 4 + 2 + 2);
         assert_eq!(size_of::<SetReportReplyEvent>(), 4 + 4 + 2);
     }
 
     /// hid-input reads the battery from byte `1 + report_offset / 8`, i.e.
-    /// after the report id and the 8 modifier bits.
+    /// after the report id, the 8 modifier bits and the key byte.
     #[test]
     fn battery_byte_where_hid_input_reads_it() {
-        assert_eq!(offset_of!(BatteryReport, percent), 2);
-        assert_eq!(offset_of!(BatteryReport, charging), 3);
+        assert_eq!(offset_of!(BatteryReport, percent), 3);
+        assert_eq!(offset_of!(BatteryReport, charging), 4);
     }
 
     #[test]
