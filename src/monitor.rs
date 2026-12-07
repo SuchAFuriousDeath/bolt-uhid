@@ -158,17 +158,14 @@ impl Tracked {
 struct Batteries(EnumMap<DeviceIndex, Option<UhidBattery>>);
 
 impl Background for Batteries {
-    fn fds(&self) -> Vec<BorrowedFd<'_>> {
-        Vec::from_iter(self.0.values().flatten().map(AsFd::as_fd))
+    type Key = DeviceIndex;
+
+    fn fds(&self) -> impl Iterator<Item = (DeviceIndex, BorrowedFd<'_>)> {
+        self.0.iter().filter_map(|(dev, slot)| Some((dev, slot.as_ref()?.as_fd())))
     }
 
-    fn serve(&mut self, ready: &[bool]) {
-        self.0
-            .iter_mut()
-            .filter(|(_, slot)| slot.is_some())
-            .zip(ready)
-            .filter(|(_, ready)| **ready)
-            .for_each(|((dev, slot), _)| serve_battery(dev, slot));
+    fn serve(&mut self, ready: impl Iterator<Item = DeviceIndex>) {
+        ready.for_each(|dev| serve_battery(dev, &mut self.0[dev]));
     }
 }
 

@@ -11,12 +11,14 @@ use thiserror::Error;
 /// File descriptors that must keep being served while we wait for another one,
 /// e.g. virtual devices whose kernel requests time out otherwise.
 pub trait Background {
-    /// The descriptors to watch, in a stable order.
-    fn fds(&self) -> Vec<BorrowedFd<'_>>;
+    /// What a descriptor is reported back as when it is ready.
+    type Key: Copy;
 
-    /// Called after every wakeup with the readiness of [`Self::fds`], in the
-    /// same order.
-    fn serve(&mut self, ready: &[bool]);
+    /// The descriptors to watch, each under its key.
+    fn fds(&self) -> impl Iterator<Item = (Self::Key, BorrowedFd<'_>)>;
+
+    /// Called after every wakeup with the keys of the ready descriptors.
+    fn serve(&mut self, ready: impl Iterator<Item = Self::Key>);
 }
 
 #[derive(Debug, Error)]
@@ -32,7 +34,7 @@ pub fn wait_readable<F: AsFd, B: Background>(fd: &F, deadline: Instant, backgrou
         let timeout = deadline.saturating_duration_since(Instant::now());
         let (fd_ready, background_ready) = poll_once(fd, background, timeout)?;
 
-        background.serve(&background_ready);
+        background.serve(background_ready.into_iter());
 
         if fd_ready {
             return Ok(true);
@@ -44,14 +46,15 @@ pub fn wait_readable<F: AsFd, B: Background>(fd: &F, deadline: Instant, backgrou
     }
 }
 
-/// One poll(2) over `fd` and the background descriptors; returns which are
-/// ready. A signal counts as nothing being ready.
+/// One poll(2) over `fd` and the background descriptors; returns whether
+/// `fd` is ready and the keys of the ready background descriptors. A signal
+/// counts as nothing being ready.
 fn poll_once<F: AsFd, B: Background>(
     fd: &F,
     background: &B,
     timeout: Duration,
-) -> Result<(bool, Vec<bool>), PollError> {
-    let background_fds = background.fds();
+) -> Result<(bool, Vec<B::Key>), PollError> {
+    let (keys, background_fds): (Vec<B::Key>, Vec<BorrowedFd<'_>>) = background.fds().unzip();
 
     let mut fds = Vec::from_iter(
         iter::once(PollFd::new(fd, PollFlags::IN))
@@ -64,7 +67,8 @@ fn poll_once<F: AsFd, B: Background>(
     }
 
     let fd_ready = fds.first().is_some_and(is_ready);
-    let background_ready = Vec::from_iter(fds.iter().skip(1).map(is_ready));
+    let background_ready =
+        Vec::from_iter(keys.into_iter().zip(fds.iter().skip(1)).filter(|(_, fd)| is_ready(fd)).map(|(key, _)| key));
 
     Ok((fd_ready, background_ready))
 }
