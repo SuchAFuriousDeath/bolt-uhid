@@ -1,0 +1,41 @@
+# One instance per receiver hidraw node, started by 70-bolt-uhid.rules and
+# stopped when the node goes away (receiver unplugged).
+[Unit]
+Description=Logitech Bolt device batteries via uhid (%I)
+BindsTo=dev-%i.device
+After=dev-%i.device
+
+[Service]
+ExecStart=/usr/local/bin/bolt-uhid --hidraw /dev/%I
+Restart=on-failure
+RestartSec=5
+
+# Needs /dev/uhid and the receiver's hidraw node, and /sys to identify it.
+# Root owns both nodes, so no capabilities are needed.
+CapabilityBoundingSet=
+DevicePolicy=closed
+DeviceAllow=/dev/uhid rw
+DeviceAllow=/dev/%I rw
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+RestrictAddressFamilies=none
+ProcSubset=pid
+UMask=0077

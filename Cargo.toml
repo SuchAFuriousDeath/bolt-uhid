@@ -1,0 +1,13 @@
+[package]
+name = "bolt-uhid"
+version = "0.1.0"
+edition = "2024"
+# let-chains (1.88), File::try_lock (1.89), str::floor_char_boundary (1.91)
+rust-version = "1.91"
+
+[dependencies]
+clap = { version = "4.6.10", features = ["derive"] }
+enum-map = { version = "3.1.0", features = ["derive"] }
+rustix = { version = "1.1.6", features = ["event"] }
+thiserror = "2.0.21"
+zerocopy = { version = "0.8.66", features = ["derive"] }

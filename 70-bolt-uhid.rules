@@ -1,0 +1,8 @@
+# Start bolt-uhid for the HID++ interface (USB interface 2) of every
+# Logitech Bolt receiver; bolt-uhid@.service stops with the node.
+#
+# Not only on "add": a later "change" event (e.g. logind re-applying seat
+# permissions) would otherwise drop the systemd tag, systemd would consider
+# the device gone and BindsTo= would stop the service.
+ACTION!="remove", SUBSYSTEM=="hidraw", ENV{ID_USB_INTERFACE_NUM}=="", IMPORT{builtin}="usb_id"
+ACTION!="remove", SUBSYSTEM=="hidraw", ENV{ID_VENDOR_ID}=="046d", ENV{ID_MODEL_ID}=="c548", ENV{ID_USB_INTERFACE_NUM}=="02", TAG+="systemd", ENV{SYSTEMD_WANTS}+="bolt-uhid@%k.service"

@@ -1,0 +1,6 @@
+{
+    // rust-analyzer's own type inference cannot follow zerocopy's derive for
+    // data-carrying enums (KernelEvent, ShortBody) and reports bogus errors.
+    // rustc does not; real errors still show via cargo check on save.
+    "rust-analyzer.diagnostics.disabled": ["E0277", "E0282", "E0308", "E0599"]
+}
