@@ -2,6 +2,9 @@
 name = "bolt-uhid"
 version = "0.1.0"
 edition = "2024"
+description = "Expose the batteries of Logitech Bolt devices as power_supply devices via uhid, without a kernel module"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/SuchAFuriousDeath/bolt-uhid"
 # let-chains (1.88), File::try_lock (1.89), str::floor_char_boundary (1.91)
 rust-version = "1.91"
 
