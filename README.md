@@ -16,12 +16,41 @@ $ upower -i /org/freedesktop/UPower/devices/battery_hid_acf87f94_battery_1
 ## Why
 
 The mainline kernel handles Unifying receivers with `hid-logitech-dj`, which
-also exports device batteries. Bolt support there was reverted, so on a stock
-kernel a Bolt receiver is a plain `hid-generic` device: the keyboard works,
-but its battery is invisible. Patching the DJ driver back in (e.g. as a DKMS
-module) brings the battery back, but also the problems it was removed for.
+also exports device batteries. For Bolt there is nothing: the receiver is a
+plain `hid-generic` device, the keyboard works, but its battery is invisible.
 
-bolt-uhid keeps the stock driver and does the battery part in userspace.
+### Bolt in the kernel: added, reverted
+
+Bolt support for `hid-logitech-dj`
+([022eb347ff3a](https://git.kernel.org/torvalds/c/022eb347ff3a48281e7e69c3addcb11bf24afa53))
+was merged for Linux 7.3-rc1 and reverted in 7.3-rc6
+([3fabd8ec206b](https://git.kernel.org/torvalds/c/3fabd8ec206bd48a45ef77aed170d25b322ad9a2)),
+so it never shipped in a release. From the revert, users' scroll wheels went
+"crazy" for two reasons:
+
+- **Bolt does not say which device sends which event.** With two mice on one
+  receiver, the high-resolution scroll setup suited one of them and made the
+  other "deadly slow or deadly fast".
+- **Userspace tinkers with the same settings**, so the kernel's new defaults
+  fought with what users already had.
+
+The revert leaves the door open to "revisit it in a later kernel if we can
+work around the 2 issues". The second is a matter of policy, but the first is
+how the Bolt protocol works, so a DJ-style driver that splits the receiver
+into one input device per paired device has no clean way back. In-kernel Bolt
+support, batteries included, is unlikely to return any time soon.
+
+### The kernel-module route
+
+[hid-logitech-bolt-dkms](https://github.com/SuchAFuriousDeath/hid-logitech-bolt-dkms)
+brings batteries back with a patched `hid-logitech-dj` + `hid-logitech-hidpp`
+built as a DKMS module ([patches](https://github.com/SuchAFuriousDeath/hid-logitech-bolt-dkms/tree/main/patches)).
+It works, but it is out-of-tree code that has to be rebuilt for every kernel,
+and it takes over the receiver the same way the reverted driver did.
+
+bolt-uhid replaces it: the stock driver keeps handling input, and only the
+battery part happens in userspace, through the kernel's own interfaces
+(hidraw and uhid).
 
 ## How it works
 
