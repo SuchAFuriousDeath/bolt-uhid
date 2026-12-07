@@ -8,11 +8,9 @@
 //! writev() would split it into several events. The kernel's structs are
 //! packed and use native byte order; so are ours.
 
+use crate::percent::Percent;
 use zerocopy::byteorder::native_endian::{U16, U32, U64};
 use zerocopy::{Immutable, IntoBytes, KnownLayout, TryFromBytes, Unaligned};
-
-/// `sizeof(struct uhid_event)`: a read from /dev/uhid returns at most this.
-pub const EVENT_SIZE: usize = 4 + 4372;
 
 /// `UHID_CREATE2`
 #[derive(Clone, Copy, IntoBytes, Immutable)]
@@ -73,7 +71,7 @@ pub struct BatteryReport {
     pub report_id: u8,
     /// Never pressed; only there so hid-input claims the device.
     pub modifiers: u8,
-    pub percent: u8,
+    pub percent: Percent,
     pub charging: u8,
 }
 
@@ -119,8 +117,8 @@ pub struct SetReportReplyEvent {
 }
 
 /// Events the kernel queues for us, read from /dev/uhid. Only the kinds we
-/// care about; each variant holds just the start of its payload, so parse
-/// with `try_read_from_prefix`. Other kinds fail to parse and are ignored.
+/// care about; each variant holds just the start of its payload, which is all
+/// we read. Other kinds fail to parse and are ignored.
 #[derive(Debug, Clone, Copy, TryFromBytes, KnownLayout, Immutable)]
 #[repr(u32)]
 #[expect(dead_code, reason = "only ever constructed by zerocopy from received bytes")]

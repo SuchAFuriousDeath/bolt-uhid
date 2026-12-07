@@ -9,6 +9,7 @@
 mod errors;
 mod hidpp;
 mod monitor;
+mod percent;
 mod uhid;
 mod wait;
 

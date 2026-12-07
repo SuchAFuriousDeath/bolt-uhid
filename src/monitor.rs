@@ -6,6 +6,7 @@ use crate::hidpp::{
     BatteryFeature, Bolt, ChargeState, DeviceIndex, DeviceKind, DeviceKindError, DeviceNameError, Event,
     FindBatteryError, ReadBatteryError, ReadError, Reading, Session, UnitId, UnitIdError,
 };
+use crate::percent::Percent;
 use crate::uhid::{CreateError, HandleKernelEventError, ReportError, UhidBattery};
 use crate::wait::Background;
 use enum_map::EnumMap;
@@ -418,7 +419,7 @@ fn publish(
     battery: &mut Option<UhidBattery>,
     dev: DeviceIndex,
     tracked: &Tracked,
-    percent: u8,
+    percent: Percent,
     state: ChargeState,
     settings: &Settings,
 ) -> Result<(), PublishError> {

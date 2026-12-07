@@ -4,6 +4,7 @@ use super::raw::{
     BatteryLevelStatus, BatteryStatus, Params, UNIFIED_LEVEL_CRITICAL, UNIFIED_LEVEL_FULL, UNIFIED_LEVEL_GOOD,
     UNIFIED_LEVEL_LOW, UnifiedBatteryStatus, UnifiedChargingStatus,
 };
+use crate::percent::Percent;
 use std::fmt;
 use std::num::NonZeroU8;
 use zerocopy::TryFromBytes;
@@ -11,8 +12,12 @@ use zerocopy::TryFromBytes;
 /// Rough percentages for devices that only report a level. The kernel's
 /// hid-logitech-hidpp exposes only a capacity level for them, but a virtual
 /// HID battery can only carry a percentage.
-const LEVEL_PERCENT: [(u8, u8); 4] =
-    [(UNIFIED_LEVEL_FULL, 100), (UNIFIED_LEVEL_GOOD, 50), (UNIFIED_LEVEL_LOW, 20), (UNIFIED_LEVEL_CRITICAL, 5)];
+const LEVEL_PERCENT: [(u8, Percent); 4] = [
+    (UNIFIED_LEVEL_FULL, Percent::P100),
+    (UNIFIED_LEVEL_GOOD, Percent::P50),
+    (UNIFIED_LEVEL_LOW, Percent::P20),
+    (UNIFIED_LEVEL_CRITICAL, Percent::P5),
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChargeState {
@@ -38,14 +43,14 @@ impl fmt::Display for ChargeState {
 /// does not know it right now, e.g. 0x1000 devices while charging.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Reading {
-    pub percent: Option<u8>,
+    pub percent: Option<Percent>,
     pub state: ChargeState,
 }
 
 impl fmt::Display for Reading {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.percent {
-            Some(percent) => write!(f, "{percent}% {}", self.state),
+            Some(percent) => write!(f, "{percent} {}", self.state),
             None => write!(f, "unknown level, {}", self.state),
         }
     }
@@ -99,9 +104,9 @@ pub(super) fn unified_reading(status: UnifiedBatteryStatus, levels_only: bool) -
     };
 
     let percent = match (state, levels_only) {
-        (ChargeState::Full, _) => Some(100),
+        (ChargeState::Full, _) => Some(Percent::P100),
         (_, true) => level_percent(status.level),
-        (_, false) => Some(status.state_of_charge.min(100)),
+        (_, false) => Some(Percent::saturating(status.state_of_charge)),
     };
 
     Reading { percent, state }
@@ -119,8 +124,8 @@ pub(super) fn level_status_reading(status: BatteryLevelStatus) -> Reading {
 
     // The level is only known while discharging; otherwise it reads 0.
     let percent = match state {
-        ChargeState::Full => Some(100),
-        ChargeState::Discharging => Some(status.discharge_level.min(100)),
+        ChargeState::Full => Some(Percent::P100),
+        ChargeState::Discharging => Some(Percent::saturating(status.discharge_level)),
         ChargeState::Charging | ChargeState::NotCharging => None,
     };
 
@@ -128,7 +133,7 @@ pub(super) fn level_status_reading(status: BatteryLevelStatus) -> Reading {
 }
 
 /// The highest level bit set, as a rough percentage.
-fn level_percent(level: u8) -> Option<u8> {
+fn level_percent(level: u8) -> Option<Percent> {
     LEVEL_PERCENT.into_iter().find(|(bit, _)| level & bit != 0).map(|(_, percent)| percent)
 }
 
@@ -155,7 +160,7 @@ mod tests {
     }
 
     fn reading(percent: Option<u8>, state: ChargeState) -> Option<Reading> {
-        Some(Reading { percent, state })
+        Some(Reading { percent: percent.map(Percent::saturating), state })
     }
 
     #[test]
@@ -198,7 +203,10 @@ mod tests {
 
     #[test]
     fn display() {
-        assert_eq!(Reading { percent: Some(95), state: ChargeState::Discharging }.to_string(), "95% discharging");
+        assert_eq!(
+            Reading { percent: Some(Percent::P95), state: ChargeState::Discharging }.to_string(),
+            "95% discharging"
+        );
         assert_eq!(Reading { percent: None, state: ChargeState::Charging }.to_string(), "unknown level, charging");
         assert_eq!(
             BatteryFeature::Unified { index: INDEX, levels_only: false }.to_string(),

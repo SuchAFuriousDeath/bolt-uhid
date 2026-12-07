@@ -16,9 +16,10 @@
 
 mod raw;
 
+use crate::percent::Percent;
 use raw::{
-    BatteryReport, Bus, Create2Event, Create2Kind, EVENT_SIZE, GetReportErrorEvent, GetReportReplyEvent,
-    GetReportReplyKind, Input2Event, Input2Kind, KernelEvent, ReportType, SetReportReplyEvent, SetReportReplyKind,
+    BatteryReport, Bus, Create2Event, Create2Kind, GetReportErrorEvent, GetReportReplyEvent, GetReportReplyKind,
+    Input2Event, Input2Kind, KernelEvent, ReportType, SetReportReplyEvent, SetReportReplyKind,
 };
 use rustix::io::Errno;
 use std::fs::{File, OpenOptions};
@@ -85,9 +86,9 @@ pub enum CreateError {
 
 #[derive(Debug, Error)]
 pub enum ReportError {
-    #[error("cannot send a battery report of {percent}%")]
+    #[error("cannot send a battery report of {percent}")]
     Write {
-        percent: u8,
+        percent: Percent,
         #[source]
         source: io::Error,
     },
@@ -162,8 +163,7 @@ impl UhidBattery {
         Ok(uhid)
     }
 
-    pub fn report(&mut self, percent: u8, charging: bool) -> Result<(), ReportError> {
-        let percent = percent.min(100);
+    pub fn report(&mut self, percent: Percent, charging: bool) -> Result<(), ReportError> {
         let report = BatteryReport { report_id: REPORT_ID, modifiers: 0, percent, charging: u8::from(charging) };
 
         self.last = Some(report);
@@ -173,12 +173,14 @@ impl UhidBattery {
 
     /// Act on one event from the kernel; call when the fd is readable.
     pub fn handle_kernel_event(&mut self) -> Result<(), HandleKernelEventError> {
-        let mut buf = [0u8; EVENT_SIZE];
+        // Only the start of each event matters: a read takes the whole event
+        // off the queue, however much of it fits.
+        let mut buf = [0u8; size_of::<KernelEvent>()];
 
-        let n = self.file.read(&mut buf).map_err(HandleKernelEventError::Read)?;
+        self.file.read_exact(&mut buf).map_err(HandleKernelEventError::Read)?;
 
         // Kinds we do not care about do not parse.
-        let Some((event, _)) = buf.get(..n).and_then(|b| KernelEvent::try_read_from_prefix(b).ok()) else {
+        let Ok(event) = KernelEvent::try_read_from_bytes(&buf) else {
             return Ok(());
         };
 
