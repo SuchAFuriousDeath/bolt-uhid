@@ -35,7 +35,10 @@ use zerocopy::{Immutable, IntoBytes, TryFromBytes};
 const UHID_PATH: &str = "/dev/uhid";
 
 const REPORT_ID: u8 = 1;
+/// The device's version (like USB's bcdDevice); a virtual battery has none
+/// worth reporting.
 const VERSION: u32 = 1;
+/// HID country code: 0 is "not localized", right for keys nobody presses.
 const COUNTRY: u32 = 0;
 const PHYS: &str = "bolt-uhid";
 /// errno for "no report to give" / "not supported" in report replies.
@@ -212,6 +215,46 @@ impl<const N: usize> Create2Event<N> {
     }
 }
 
+impl BatteryReport {
+    fn new(percent: Percent, charging: bool) -> Self {
+        Self { report_id: REPORT_ID, modifiers: 0, key: 0, percent, charging: u8::from(charging) }
+    }
+}
+
+impl Input2Event {
+    fn new(report: BatteryReport) -> Self {
+        Self { kind: Input2Kind::Input2, size: REPORT_LEN.into(), data: report }
+    }
+}
+
+impl GetReportReplyEvent {
+    /// Answers request `id` with `report`.
+    fn new(id: u32, report: BatteryReport) -> Self {
+        Self {
+            kind: GetReportReplyKind::GetReportReply,
+            id: id.into(),
+            err: 0.into(),
+            size: REPORT_LEN.into(),
+            data: report,
+        }
+    }
+}
+
+impl GetReportErrorEvent {
+    /// Refuses request `id` with EIO.
+    fn new(id: u32) -> Self {
+        Self { kind: GetReportReplyKind::GetReportReply, id: id.into(), err: EIO.into(), size: 0.into() }
+    }
+}
+
+impl SetReportReplyEvent {
+    /// Refuses request `id` with EIO: our descriptors have no output or
+    /// feature reports to set.
+    fn new(id: u32) -> Self {
+        Self { kind: SetReportReplyKind::SetReportReply, id: id.into(), err: EIO.into() }
+    }
+}
+
 /// A NUL-terminated string in a fixed `N`-byte field, truncated at a
 /// character boundary if needed.
 fn fixed<const N: usize>(s: &str) -> [u8; N] {
@@ -243,8 +286,7 @@ impl UhidBattery {
     }
 
     pub fn report(&mut self, percent: Percent, charging: bool) -> Result<(), ReportError> {
-        let report =
-            BatteryReport { report_id: REPORT_ID, modifiers: 0, key: 0, percent, charging: u8::from(charging) };
+        let report = BatteryReport::new(percent, charging);
 
         self.last = Some(report);
 
@@ -283,35 +325,23 @@ impl UhidBattery {
     fn reply_get_report(&mut self, id: u32, rnum: u8, rtype: ReportType) -> Result<(), HandleKernelEventError> {
         let Some(report) = self.last.filter(|_| rnum == REPORT_ID && rtype == ReportType::Input) else {
             return self
-                .send(&GetReportErrorEvent {
-                    kind: GetReportReplyKind::GetReportReply,
-                    id: id.into(),
-                    err: EIO.into(),
-                    size: 0.into(),
-                })
+                .send(&GetReportErrorEvent::new(id))
                 .map_err(|source| HandleKernelEventError::Reply { id, source });
         };
 
-        self.send(&GetReportReplyEvent {
-            kind: GetReportReplyKind::GetReportReply,
-            id: id.into(),
-            err: 0.into(),
-            size: REPORT_LEN.into(),
-            data: report,
-        })
-        .map_err(|source| HandleKernelEventError::Reply { id, source })?;
+        self.send(&GetReportReplyEvent::new(id, report))
+            .map_err(|source| HandleKernelEventError::Reply { id, source })?;
 
         self.resend()
     }
 
-    /// Our descriptor has no output or feature reports: refuse.
+    /// Our descriptors have no output or feature reports: refuse.
     fn reply_set_report(&mut self, id: u32) -> Result<(), HandleKernelEventError> {
-        self.send(&SetReportReplyEvent { kind: SetReportReplyKind::SetReportReply, id: id.into(), err: EIO.into() })
-            .map_err(|source| HandleKernelEventError::Reply { id, source })
+        self.send(&SetReportReplyEvent::new(id)).map_err(|source| HandleKernelEventError::Reply { id, source })
     }
 
     fn send_input(&mut self, report: BatteryReport) -> io::Result<()> {
-        self.send(&Input2Event { kind: Input2Kind::Input2, size: REPORT_LEN.into(), data: report })
+        self.send(&Input2Event::new(report))
     }
 
     /// Write one whole event; uhid takes exactly one event per write().

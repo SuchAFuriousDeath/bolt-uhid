@@ -1,4 +1,5 @@
-//! Classifying incoming reports, on top of the raw layouts in [`super::raw`].
+//! Classifying incoming reports and building requests, on top of the raw
+//! layouts in [`super::raw`].
 //!
 //! hidraw hands us whole reports, report id first: 7 bytes for short (0x10)
 //! and 20 bytes for long (0x11) reports. zerocopy checks length, report id,
@@ -8,7 +9,8 @@
 
 use super::raw::{
     DeviceConnection, DeviceIndex, DeviceShortBody, DeviceShortReport, FunctionSw, Hidpp10ErrorCode, Hidpp20Error,
-    Hidpp20ErrorCode, LINK_LOST, LongReport, Params, ReceiverReport,
+    Hidpp20ErrorCode, LINK_LOST, LongReport, LongReportId, Params, ReceiverIndex, ReceiverReport, Register,
+    RegisterAccess, RegisterRequest, ShortReportId,
 };
 use std::fmt;
 use zerocopy::TryFromBytes;
@@ -83,6 +85,20 @@ impl FunctionSw {
     }
 }
 
+impl LongReport {
+    /// A HID++ 2.0 request to `device`.
+    pub const fn new(device: DeviceIndex, feature_index: u8, function_sw: FunctionSw, params: Params) -> Self {
+        Self { report_id: LongReportId::Long, device, feature_index, function_sw, params }
+    }
+}
+
+impl RegisterRequest {
+    /// A HID++ 1.0 access to one of the receiver's registers.
+    pub const fn new(access: RegisterAccess, register: Register, value: [u8; 3]) -> Self {
+        Self { report_id: ShortReportId::Short, device: ReceiverIndex::Receiver, access, register, value }
+    }
+}
+
 impl DeviceConnection {
     pub const fn link_up(self) -> bool {
         self.flags & LINK_LOST == 0
@@ -122,17 +138,11 @@ impl fmt::Display for Hidpp20Code {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hidpp::raw::{LongReportId, ReceiverBody};
+    use crate::hidpp::raw::ReceiverBody;
     use zerocopy::IntoBytes;
 
     fn long(device: DeviceIndex, feature_index: u8, function_sw: u8, params: Params) -> LongReport {
-        LongReport {
-            report_id: LongReportId::Long,
-            device,
-            feature_index,
-            function_sw: FunctionSw(function_sw),
-            params,
-        }
+        LongReport::new(device, feature_index, FunctionSw(function_sw), params)
     }
 
     #[test]

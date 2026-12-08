@@ -20,6 +20,18 @@ pub trait Call {
     fn params(&self) -> Params;
 }
 
+impl GetFeatureRequest {
+    fn new(feature: FeatureId) -> Self {
+        Self { feature: U16Be::new(feature as u16), _zero: [0; 14] }
+    }
+}
+
+impl GetNameRequest {
+    fn new(offset: u8) -> Self {
+        Self { offset, _zero: [0; 15] }
+    }
+}
+
 /// Root: at which index the device has a feature, if at all.
 pub struct GetFeature(pub FeatureId);
 
@@ -29,7 +41,7 @@ impl Call for GetFeature {
     type Reply = FeatureInfo;
 
     fn params(&self) -> Params {
-        zerocopy::transmute!(GetFeatureRequest { feature: U16Be::new(self.0 as u16), _zero: [0; 14] })
+        zerocopy::transmute!(GetFeatureRequest::new(self.0))
     }
 }
 
@@ -70,7 +82,7 @@ impl Call for GetName {
     type Reply = NameChunk;
 
     fn params(&self) -> Params {
-        zerocopy::transmute!(GetNameRequest { offset: self.offset, _zero: [0; 15] })
+        zerocopy::transmute!(GetNameRequest::new(self.offset))
     }
 }
 

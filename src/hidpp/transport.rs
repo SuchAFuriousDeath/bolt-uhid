@@ -4,9 +4,8 @@
 use super::calls::Call;
 use super::message::{Event, Hidpp10Code, Hidpp20Code, Message};
 use super::raw::{
-    DeviceIndex, DeviceShortBody, DeviceShortReport, FunctionSw, LongReport, LongReportId,
-    NOTIFY_WIRELESS_SOFTWARE_PRESENT, Params, ReceiverBody, ReceiverIndex, ReceiverReport, Register, RegisterAccess,
-    RegisterRequest, ShortReportId,
+    DeviceIndex, DeviceShortBody, DeviceShortReport, FunctionSw, LongReport, NOTIFY_WIRELESS_SOFTWARE_PRESENT, Params,
+    ReceiverBody, ReceiverReport, Register, RegisterAccess, RegisterRequest,
 };
 use crate::wait::{Background, PollError, wait_readable};
 use rustix::io::Errno;
@@ -245,13 +244,7 @@ impl<B: Background> Session<'_, B> {
     fn call_once<C: Call>(&mut self, dev: DeviceIndex, feature_index: u8, call: &C) -> Result<Params, CallError> {
         let function_sw = FunctionSw::new(C::FUNCTION, self.bolt.next_software_id());
 
-        self.send(&LongReport {
-            report_id: LongReportId::Long,
-            device: dev,
-            feature_index,
-            function_sw,
-            params: call.params(),
-        })?;
+        self.send(&LongReport::new(dev, feature_index, function_sw, call.params()))?;
 
         match self.wait_reply(|message| match_call_reply(message, dev, feature_index, function_sw)) {
             Ok(reply) => reply.map_err(CallError::Refused),
@@ -280,13 +273,7 @@ impl<B: Background> Session<'_, B> {
         register: Register,
         value: [u8; 3],
     ) -> Result<[u8; 3], RegisterError> {
-        self.send(&RegisterRequest {
-            report_id: ShortReportId::Short,
-            device: ReceiverIndex::Receiver,
-            access,
-            register,
-            value,
-        })?;
+        self.send(&RegisterRequest::new(access, register, value))?;
 
         match self.wait_reply(|message| match_register_reply(message, access, register)) {
             Ok(reply) => reply.map_err(RegisterError::Refused),
