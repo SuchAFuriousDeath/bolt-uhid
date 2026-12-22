@@ -6,7 +6,9 @@
 //! descriptor also has an ordinary key array: only then does udev mark the
 //! input device `ID_INPUT_KEYBOARD`, and UPower lists the battery as a
 //! keyboard's (KDE then shows a keyboard icon and says "Keyboard Battery
-//! Low") rather than a generic one.
+//! Low") rather than a generic one. For a mouse or trackball it is a mouse
+//! instead, with buttons and a relative X/Y that never move: udev marks that
+//! `ID_INPUT_MOUSE`, and UPower lists the battery as a mouse's.
 //!
 //! The device is added asynchronously after `UHID_CREATE2`, so the first input
 //! report usually arrives before any driver and is dropped. Until hid-input
@@ -47,6 +49,9 @@ const EIO: u16 = Errno::IO.raw_os_error() as u16;
 /// Length of [`KEYBOARD_RDESC`]; the array type makes the compiler check it.
 const KEYBOARD_RDESC_LEN: usize = 67;
 
+/// Length of [`MOUSE_RDESC`]; the array type makes the compiler check it.
+const MOUSE_RDESC_LEN: usize = 82;
+
 /// Length of [`OTHER_RDESC`]; the array type makes the compiler check it.
 const OTHER_RDESC_LEN: usize = 61;
 
@@ -71,6 +76,55 @@ const KEYBOARD_RDESC: [u8; KEYBOARD_RDESC_LEN] = [
     0x75, 0x08,       //   Report Size (8)
     0x95, 0x01,       //   Report Count (1)
     0x81, 0x00,       //   Input (Data,Array,Abs)      key, always 0 (none)
+    0x05, 0x06,       //   Usage Page (Generic Device Controls)
+    0x09, 0x20,       //   Usage (Battery Strength)
+    0x15, 0x00,       //   Logical Minimum (0)
+    0x25, 0x64,       //   Logical Maximum (100)
+    0x75, 0x08,       //   Report Size (8)
+    0x95, 0x01,       //   Report Count (1)
+    0x81, 0x02,       //   Input (Data,Var,Abs)        battery %
+    0x05, 0x85,       //   Usage Page (Battery System)
+    0x09, 0x44,       //   Usage (Charging)
+    0x25, 0x01,       //   Logical Maximum (1)
+    0x75, 0x01,       //   Report Size (1)
+    0x95, 0x01,       //   Report Count (1)
+    0x81, 0x02,       //   Input (Data,Var,Abs)        charging flag
+    0x95, 0x07,       //   Report Count (7)
+    0x81, 0x03,       //   Input (Const)               padding
+    0xC0,             // End Collection
+];
+
+/// A mouse: three buttons and a 4-bit relative X/Y, never pressed or moved,
+/// then the battery. Same report layout as [`KEYBOARD_RDESC`]: the buttons
+/// take the modifier byte, X and Y the key byte.
+#[rustfmt::skip]
+const MOUSE_RDESC: [u8; MOUSE_RDESC_LEN] = [
+    0x05, 0x01,       // Usage Page (Generic Desktop)
+    0x09, 0x02,       // Usage (Mouse)
+    0xA1, 0x01,       // Collection (Application)
+    0x85, REPORT_ID,  //   Report ID
+    0x09, 0x01,       //   Usage (Pointer)
+    0xA1, 0x00,       //   Collection (Physical)
+    0x05, 0x09,       //     Usage Page (Button)
+    0x19, 0x01,       //     Usage Minimum (1)
+    0x29, 0x03,       //     Usage Maximum (3)
+    0x15, 0x00,       //     Logical Minimum (0)
+    0x25, 0x01,       //     Logical Maximum (1)
+    0x75, 0x01,       //     Report Size (1)
+    0x95, 0x03,       //     Report Count (3)
+    0x81, 0x02,       //     Input (Data,Var,Abs)      buttons, always 0
+    0x75, 0x05,       //     Report Size (5)
+    0x95, 0x01,       //     Report Count (1)
+    0x81, 0x03,       //     Input (Const)             padding
+    0x05, 0x01,       //     Usage Page (Generic Desktop)
+    0x09, 0x30,       //     Usage (X)
+    0x09, 0x31,       //     Usage (Y)
+    0x15, 0xF8,       //     Logical Minimum (-8)
+    0x25, 0x07,       //     Logical Maximum (7)
+    0x75, 0x04,       //     Report Size (4)
+    0x95, 0x02,       //     Report Count (2)
+    0x81, 0x06,       //     Input (Data,Var,Rel)      X and Y, always 0
+    0xC0,             //   End Collection
     0x05, 0x06,       //   Usage Page (Generic Device Controls)
     0x09, 0x20,       //   Usage (Battery Strength)
     0x15, 0x00,       //   Logical Minimum (0)
@@ -136,6 +190,7 @@ const _: () = assert!(size_of::<BatteryReport>() == REPORT_LEN as usize);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shape {
     Keyboard,
+    Mouse,
     Other,
 }
 
@@ -278,6 +333,7 @@ impl UhidBattery {
 
         match shape {
             Shape::Keyboard => uhid.send(&Create2Event::new(name, uniq, vendor, product, KEYBOARD_RDESC)),
+            Shape::Mouse => uhid.send(&Create2Event::new(name, uniq, vendor, product, MOUSE_RDESC)),
             Shape::Other => uhid.send(&Create2Event::new(name, uniq, vendor, product, OTHER_RDESC)),
         }
         .map_err(CreateError::Create)?;
@@ -375,6 +431,7 @@ mod tests {
         assert_eq!(offset_of!(Create2Event<0>, country), 276);
         assert_eq!(offset_of!(Create2Event<0>, rd_data), 280);
         assert_eq!(size_of::<Create2Event<KEYBOARD_RDESC_LEN>>(), 280 + KEYBOARD_RDESC.len());
+        assert_eq!(size_of::<Create2Event<MOUSE_RDESC_LEN>>(), 280 + MOUSE_RDESC.len());
         assert_eq!(size_of::<Create2Event<OTHER_RDESC_LEN>>(), 280 + OTHER_RDESC.len());
 
         assert_eq!(size_of::<Input2Event>(), 4 + 2 + usize::from(REPORT_LEN));

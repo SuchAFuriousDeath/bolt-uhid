@@ -69,9 +69,11 @@ pub struct Create2Event<const N: usize> {
 #[repr(C)]
 pub struct BatteryReport {
     pub report_id: u8,
-    /// Never pressed; only there so hid-input claims the device.
+    /// Never pressed; only there so hid-input claims the device. The
+    /// buttons for a mouse.
     pub modifiers: u8,
-    /// No key pressed (0) for a keyboard, padding otherwise.
+    /// No key pressed (0) for a keyboard, X and Y (0) for a mouse, padding
+    /// otherwise.
     pub key: u8,
     pub percent: Percent,
     pub charging: u8,

@@ -123,8 +123,11 @@ service's interval, use a drop-in (`systemctl edit bolt-uhid@.service`).
   cable reads as discharging at 100 % (UPower shows it as fully charged).
 - Devices that report only a coarse level get an approximate percentage
   (critical 5 %, low 20 %, good 50 %, full 100 %).
-- UPower may list the device as a generic battery rather than a keyboard or
-  mouse.
+- Keyboards and numpads are listed by UPower as keyboards, mice and
+  trackballs as mice; any other device (e.g. a trackpad or presenter) as a
+  generic battery. To get there the virtual device carries a matching input
+  device that never sends anything: a keyboard with keys, a mouse with
+  buttons and X/Y.
 
 ## Other tools
 
