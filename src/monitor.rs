@@ -148,10 +148,12 @@ impl Tracked {
     }
 
     /// How the virtual device presents itself: as a keyboard for keyboards
-    /// and numpads, so UPower lists the battery as a keyboard's.
+    /// and numpads, as a mouse for mice and trackballs, so UPower lists the
+    /// battery as theirs.
     fn shape(&self) -> Shape {
         match self.kind {
             Some(DeviceKind::Keyboard | DeviceKind::Numpad) => Shape::Keyboard,
+            Some(DeviceKind::Mouse | DeviceKind::Trackball) => Shape::Mouse,
             _ => Shape::Other,
         }
     }
